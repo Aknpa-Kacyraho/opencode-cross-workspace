@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.tmp/
+requests.jsonl
+server.json
+locks/
