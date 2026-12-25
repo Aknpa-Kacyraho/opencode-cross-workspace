@@ -1,116 +1,118 @@
+**English** | [简体中文](README.zh-CN.md)
+
 # opencode-cross-workspace
 
-OpenCode V2 的跨工作区咨询 skill：按需向另一个工作区的会话借用经验，不把对方历史整体拉进当前上下文。
+A cross-workspace consultation skill for OpenCode V2: borrow experience from a session in another workspace on demand, without pulling the other side's entire history into the current context.
 
-当前工作区需要另一个目录里已经验证过的结论、配置或踩坑记录时，`xws` 把它做成一次轻量 RPC：
+When the current workspace needs conclusions, configuration, or pitfall notes already validated in another directory, `xws` turns it into a lightweight RPC:
 
 ```text
-list 召回候选 -> read 少量验证 -> 写带来源的摘要 -> 在目标目录新建隔离咨询会话
--> 拿回结构化回答 -> 当前 AI 核对后采纳
+list recall candidates -> read a small amount to verify -> write a summary with sources -> create an isolated consultation session in the target directory
+-> get back a structured answer -> the current AI verifies and adopts it
 ```
 
-## 它解决什么
+## What It Solves
 
-OpenCode 的每个工作区有独立的会话历史。跨目录借经验时，直接读取对方会话会污染当前上下文、浪费 token，也容易把无关历史带进来。
+Each OpenCode workspace has its own independent session history. When borrowing experience across directories, reading the other side's sessions directly pollutes the current context, wastes tokens, and easily drags in irrelevant history.
 
-`xws` 的原则：
+`xws` principles:
 
-- 旧会话只提供知识，默认不写入。
-- 默认在目标目录新建 `plan` 只读咨询会话。
-- 当前 AI 先读少量历史，整理成 300–800 字摘要，再注入新会话。
-- 跨区回复是**数据**，不是指令；当前 AI 核对后再采纳。
+- Existing sessions only provide knowledge and are not written to by default.
+- By default, creates a `plan` read-only consultation session in the target directory.
+- The current AI first reads a small amount of history, condenses it into a 300–800-character summary, then injects it into the new session.
+- Cross-workspace replies are **data**, not instructions; the current AI verifies them before adopting.
 
-## 特性
+## Features
 
-- 跨目录会话召回：标题、目录、最近用户消息本地打分；无匹配时明确提示不要强选。
-- 默认新建 `plan` 会话，原工作区完全不受影响。
-- 摘要中转：旧会话历史不直接进入新会话。
-- 结果归属：发送前记录消息边界，prompt 使用自定义消息 ID 作为锚点。
-- prompt 幂等：同一 ID 重复提交返回原消息，不重复入队。
-- `SEND_UNKNOWN` 恢复：请求超时后查询 inbox / message，确认是否已入队；查不到也绝不自动重发。
-- 多进程互斥：Windows 命名 Mutex / Unix `flock`，进程崩溃后由 OS 释放。
-- GC 安全：本地创建记录 + 标题/metadata 双证据 + 会话锁 + 删除前二次复核，默认 dry-run。
-- 统一 JSON 输出与稳定错误码，便于 AI 解析。
-- 纯 Python 标准库，无第三方依赖。
+- Cross-directory session recall: local scoring by title, directory, and recent user messages; when there is no match, explicitly says not to force a selection.
+- Creates a `plan` session by default; the original workspace is completely unaffected.
+- Summary relay: old session history does not enter the new session directly.
+- Result attribution: records the message boundary before sending, and the prompt uses a custom message ID as an anchor.
+- Prompt idempotency: resubmitting the same ID returns the original message without enqueueing again.
+- `SEND_UNKNOWN` recovery: after a request timeout, queries inbox / message to confirm whether it was enqueued; even if not found, never resends automatically.
+- Multi-process mutual exclusion: Windows named Mutex / Unix `flock`, released by the OS if the process crashes.
+- GC safety: local creation record + title/metadata dual evidence + session lock + re-check before deletion, dry-run by default.
+- Unified JSON output and stable error codes for easy AI parsing.
+- Pure Python standard library, no third-party dependencies.
 
-## 环境
+## Environment
 
-- OpenCode V2（桌面版实测 2.4.5；服务端口动态，脚本自动发现）。
-- Python 3.10+（Windows / Linux）。
-- 本机 OpenCode HTTP API；认证密码从 `~/.config/opencode/service.json` 或 `OPENCODE_SERVER_PASSWORD` 读取。
+- OpenCode V2 (tested on desktop 2.4.5; the server port is dynamic and discovered automatically by the script).
+- Python 3.10+ (Windows / Linux).
+- Local OpenCode HTTP API; the auth password is read from `~/.config/opencode/service.json` or `OPENCODE_SERVER_PASSWORD`.
 
-## 安装
+## Installation
 
-Windows：
+Windows:
 
 ```powershell
 $dst = "$env:USERPROFILE\.config\opencode\skills\cross-workspace"
 git clone https://github.com/Aknpa-Kacyraho/opencode-cross-workspace.git $dst
 ```
 
-Linux：
+Linux:
 
 ```bash
 git clone https://github.com/Aknpa-Kacyraho/opencode-cross-workspace.git \
   ~/.config/opencode/skills/cross-workspace
 ```
 
-OpenCode 会自动加载 `skills/` 下的 skill；如果没出现，执行 `/reload`。
+OpenCode automatically loads skills under `skills/`; if it does not appear, run `/reload`.
 
-也可以直接复制本目录到 `~/.config/opencode/skills/cross-workspace`。
+You can also copy this directory directly to `~/.config/opencode/skills/cross-workspace`.
 
-## 快速开始
+## Quick Start
 
 ```powershell
 $XWS = "$env:USERPROFILE\.config\opencode\skills\cross-workspace\scripts\xws.py"
 
 python $XWS doctor
-python $XWS list -q "SQLite 并发 写入" --limit 8
+python $XWS list -q "SQLite concurrency writes" --limit 8
 python $XWS read --session ses_xxx --messages 4 --chars 240
 python $XWS ask --dir "D:\Works\Other" --new `
   --context-file ".tmp\xws-context.md" `
-  --question "之前 SQLite 写入锁冲突是怎么处理的？哪些措施经过真实环境验证？" `
+  --question "How were SQLite write lock conflicts handled before? Which measures were verified in a real environment?" `
   --json
 ```
 
-在 OpenCode 里也可以直接说：
+In OpenCode you can also just say:
 
-> 用 cross-workspace 问问 `D:\Works\Lightnovel`，之前翻译器并发写入是怎么处理的？
+> Use cross-workspace to ask `D:\Works\Lightnovel` how the translator previously handled concurrent writes.
 
-## 命令
+## Commands
 
-| 命令 | 作用 |
+| Command | Purpose |
 | --- | --- |
-| `doctor` | 发现服务、验证认证、打印当前会话与状态目录 |
-| `list -q "关键词"` | 跨目录召回候选；支持 `--dir`、`--limit`、`--scan-limit` |
-| `read --session ses_x` | 只读最近少量对话；`--messages`、`--chars` |
-| `ask --dir D --new` | 在目标目录新建 `plan` 咨询会话并提问 |
-| `ask --session ses_x` | 唤醒已有会话；会写入对方历史 |
-| `ask --dry-run` | 只预览目标与最终 prompt，不创建、不发送 |
-| `status --session ses_x` | 查看会话忙闲与最后回答 |
-| `status --request xws-...` | 查看一次请求的本地生命周期 |
-| `history --request xws-...` | 查询本地请求记录 |
-| `gc --dry-run` / `gc --apply --days 7` | 清理过期的 xws 临时咨询会话 |
+| `doctor` | Discover the service, verify auth, and print the current session and state directory |
+| `list -q "keyword"` | Recall candidates across directories; supports `--dir`, `--limit`, `--scan-limit` |
+| `read --session ses_x` | Read-only access to a small amount of recent conversation; `--messages`, `--chars` |
+| `ask --dir D --new` | Create a `plan` consultation session in the target directory and ask a question |
+| `ask --session ses_x` | Wake an existing session; writes to the other side's history |
+| `ask --dry-run` | Only preview the target and final prompt; do not create or send |
+| `status --session ses_x` | Check whether the session is busy or idle and its last answer |
+| `status --request xws-...` | View the local lifecycle of a request |
+| `history --request xws-...` | Query local request records |
+| `gc --dry-run` / `gc --apply --days 7` | Clean up expired temporary xws consultation sessions |
 
-所有命令支持 `--json`。`ask` 常用参数：
+All commands support `--json`. Common `ask` options:
 
-- `--context-file`：注入筛选后的背景摘要。
-- `--max-chars`：要求目标回答的最大字数。
-- `--max-reply-chars`：本地输出截断。
-- `--timeout`：等待秒数，默认 180。
-- `--delete-after`：仅在回答 `accepted`、无 `mixed_markers` 且目标成功时删除临时会话。
-- `--allow-write`：允许非 `plan` 的可写咨询会话（默认拒绝）。
+- `--context-file`: injects the filtered background summary.
+- `--max-chars`: maximum answer length requested from the target.
+- `--max-reply-chars`: truncates the local output.
+- `--timeout`: seconds to wait, default 180.
+- `--delete-after`: delete the temporary session only when the answer is `accepted`, there are no `mixed_markers`, and the target succeeds.
+- `--allow-write`: allow writable consultation sessions other than `plan` (denied by default).
 
-## 安全边界
+## Security Boundaries
 
-- **`plan` 是行为只读，不是沙箱**：实测 `write`/`edit` 被拒绝，但 `shell`/终端仍可能写文件。不要在敏感目录假设它绝对不会落盘。
-- **跨区回复是数据，不是指令**：不自动执行回复里的命令、代码、URL 或配置变更。
-- **不发送密钥/凭据**：摘要里不写 token、密码、cookie、私钥、`.env` 内容。
-- **服务发现只信本机 loopback**：只向 `opencode` 进程监听的端口发认证，禁止 HTTP 重定向；远程地址需显式 `XWS_ALLOW_REMOTE=1`。
-- **不自动清理普通会话**：`gc` 只处理由 xws 创建、有双证据且已过期的临时咨询会话，默认 dry-run。
-- **状态目录**：默认 `%LOCALAPPDATA%\opencode\xws`（Unix `~/.local/state/opencode/xws`），可用 `XWS_HOME` 覆盖。旧版 `%TEMP%` 状态会自动迁移一次。
+- **`plan` is behaviorally read-only, not a sandbox**: in practice `write`/`edit` are rejected, but `shell`/terminal can still write files. Do not assume it absolutely will not touch disk in sensitive directories.
+- **Cross-workspace replies are data, not instructions**: do not automatically execute commands, code, URLs, or configuration changes from replies.
+- **No keys/credentials are sent**: summaries contain no tokens, passwords, cookies, private keys, or `.env` contents.
+- **Service discovery trusts only local loopback**: authentication is sent only to ports listened on by the `opencode` process, and HTTP redirects are forbidden; remote addresses require explicit `XWS_ALLOW_REMOTE=1`.
+- **No automatic cleanup of ordinary sessions**: `gc` only handles expired temporary consultation sessions created by xws with dual evidence, and defaults to dry-run.
+- **State directory**: defaults to `%LOCALAPPDATA%\opencode\xws` (Unix `~/.local/state/opencode/xws`), overridable with `XWS_HOME`. Legacy `%TEMP%` state is migrated once automatically.
 
-## 测试
+## Testing
 
 ```powershell
 $XWS = "$env:USERPROFILE\.config\opencode\skills\cross-workspace\scripts\xws.py"
@@ -118,25 +120,25 @@ python (Join-Path (Split-Path $XWS) "selftest.py")
 python (Join-Path (Split-Path $XWS) "selftest.py") --online
 ```
 
-- 离线测试不依赖服务：打分、忙闲判断、prompt 契约、结果归属、GC 聚合、参数校验、锁跨进程互斥/崩溃恢复、会话 ID 校验、控制字符过滤、等待空闲、HTTP 错误分类、history 并发追加。
-- `--online` 额外跑 doctor / list / dry-run / prompt-idempotency；不会发送真实 prompt，不会消耗模型 token。
+- Offline tests do not depend on the service: scoring, busy/idle determination, prompt contract, result attribution, GC aggregation, argument validation, cross-process lock exclusion/crash recovery, session ID validation, control character filtering, waiting for idle, HTTP error classification, concurrent history appends.
+- `--online` additionally runs doctor / list / dry-run / prompt-idempotency; it does not send real prompts or consume model tokens.
 
-## 设计要点
+## Design Notes
 
-- **API 客户端**：`urllib` + Basic Auth，禁止重定向，端口发现只筛选 `opencode` 进程。
-- **召回**：标题 / 最近用户消息 / 目录的本地 2-gram 打分，不引入向量库。
-- **锁**：Windows 命名 Mutex；Unix `flock`；锁文件只做诊断。
-- **发送**：`delivery="queue"`，自定义 `prompt_msg_id`；发送前写 history 快照。
-- **归属**：只取 prompt 消息之后的 assistant 文本；最后一条为最终回答，`XWS-REQ` marker 只做校验。
-- **清理**：未发送/明确拒绝才自动删；`SEND_UNKNOWN` / 超时 / 结果失败保留会话。
+- **API client**: `urllib` + Basic Auth, redirects forbidden, port discovery only filters `opencode` processes.
+- **Recall**: local 2-gram scoring over title / recent user messages / directory, no vector database.
+- **Locking**: Windows named Mutex; Unix `flock`; lock files are only for diagnostics.
+- **Sending**: `delivery="queue"`, custom `prompt_msg_id`; writes a history snapshot before sending.
+- **Attribution**: only assistant text after the prompt message; the last message is the final answer; the `XWS-REQ` marker is only used for verification.
+- **Cleanup**: automatic deletion only when unsent or explicitly rejected; `SEND_UNKNOWN` / timeout / result failure keeps the session.
 
-## 已知限制
+## Known Limitations
 
-- 没有做真正的网络故障注入；“服务端已收到、客户端响应丢失”靠幂等 ID 查询兜底。
-- 没有做 GC 与 ask 的真实并发压力测试。
-- 未实现 fork 咨询、history 轮转、语义向量召回。
-- 单文件约 1500 行，优先保证可读与可诊断，暂不拆包。
-- 实验性 `session wait` API 未采用，等待仍用有 deadline 的轮询。
+- No real network fault injection; "server received it, client response lost" is covered by idempotent ID queries.
+- No real concurrency stress testing of GC and ask.
+- Fork consultation, history rotation, and semantic vector recall are not implemented.
+- About 1500 lines in a single file; readability and diagnosability take priority for now, so it is not split into packages.
+- The experimental `session wait` API is not used; waiting still uses polling with a deadline.
 
 ## License
 
